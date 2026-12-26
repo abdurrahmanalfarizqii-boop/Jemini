@@ -7,12 +7,14 @@ on:
     paths:
       - "android/**"
       - "build.gradle.kts"
+      - "gradle.properties"
       - "settings.gradle.kts"
       - ".github/workflows/android-apk.yml"
   pull_request:
     paths:
       - "android/**"
       - "build.gradle.kts"
+      - "gradle.properties"
       - "settings.gradle.kts"
       - ".github/workflows/android-apk.yml"
 
