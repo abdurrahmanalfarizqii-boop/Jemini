@@ -6,15 +6,18 @@ import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -47,11 +50,14 @@ class MainActivity : ComponentActivity() {
     private var saveFileName = "jemini.txt"
 
     private lateinit var transcript: LinearLayout
+    private lateinit var transcriptScroll: ScrollView
+    private lateinit var welcome: LinearLayout
+    private lateinit var suggestions: HorizontalScrollView
     private lateinit var status: TextView
     private lateinit var prompt: EditText
-    private lateinit var sendButton: Button
+    private lateinit var sendButton: TextView
     private lateinit var exportButtons: LinearLayout
-    private lateinit var chooseModelButton: Button
+    private lateinit var chooseModelButton: TextView
 
     private val pickModel =
         registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
@@ -84,97 +90,365 @@ class MainActivity : ComponentActivity() {
 
     private fun buildInterface() {
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(18), dp(18), dp(12))
-            setBackgroundColor(0xFF11121B.toInt())
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(0xFF111111.toInt())
         }
         setContentView(root)
 
-        val heading = TextView(this).apply {
-            text = "✳  Jemini"
-            textSize = 24f
-            setTextColor(0xFFF2F0F8.toInt())
-        }
-        root.addView(heading)
+        val wideLayout = resources.configuration.screenWidthDp >= 700
+        if (wideLayout) root.addView(buildSidebar(), LinearLayout.LayoutParams(dp(252), matchParent()))
 
-        status = TextView(this).apply {
-            textSize = 12f
-            setTextColor(0xFFB6B2C3.toInt())
-            setPadding(0, dp(8), 0, dp(10))
+        val chatPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF111111.toInt())
         }
-        root.addView(status)
+        root.addView(chatPanel, LinearLayout.LayoutParams(0, matchParent(), 1f))
 
-        chooseModelButton = button("Pilih model .litertlm") {
-            pickModel.launch(arrayOf("*/*"))
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            minimumHeight = dp(62)
         }
-        root.addView(chooseModelButton, matchWrap())
+        val menuButton = roundControl("☰", 42) {
+            if (wideLayout) showActionMenu(it) else showNavigationMenu(it)
+        }
+        if (!wideLayout) {
+            header.addView(menuButton, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }
+        chooseModelButton = pill("Instan  ·  Lokal  ⌄") {
+            showActionMenu(it)
+        }
+        header.addView(chooseModelButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            dp(44),
+        ).apply {
+            leftMargin = if (wideLayout) dp(4) else dp(10)
+        })
+        val headerSpacer = View(this)
+        header.addView(headerSpacer, LinearLayout.LayoutParams(0, 1, 1f))
+        val localBadge = TextView(this).apply {
+            text = "●  AI lokal"
+            textSize = 11f
+            setTextColor(0xFF65D69B.toInt())
+            gravity = Gravity.CENTER
+            contentDescription = "AI diproses di perangkat"
+            setPadding(dp(5), 0, dp(5), 0)
+        }
+        header.addView(localBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
+        chatPanel.addView(header)
 
-        val historyScroll = ScrollView(this).apply {
+        val body = FrameLayout(this)
+        chatPanel.addView(body, LinearLayout.LayoutParams(matchParent(), 0, 1f))
+
+        transcriptScroll = ScrollView(this).apply {
             isFillViewport = true
-            setBackgroundColor(0xFF171822.toInt())
+            visibility = if (messages.isEmpty()) View.GONE else View.VISIBLE
         }
         transcript = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setPadding(dp(24), dp(16), dp(24), dp(24))
         }
-        historyScroll.addView(
-            transcript,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ),
-        )
-        root.addView(historyScroll, LinearLayout.LayoutParams( matchParent(), 0, 1f).apply {
-            topMargin = dp(12)
-            bottomMargin = dp(12)
-        })
+        transcriptScroll.addView(transcript)
+        body.addView(transcriptScroll, FrameLayout.LayoutParams(matchParent(), matchParent()))
 
-        val composer = LinearLayout(this).apply {
+        welcome = buildWelcome()
+        body.addView(
+            welcome,
+            FrameLayout.LayoutParams(matchParent(), matchParent(), Gravity.CENTER),
+        )
+
+        suggestions = buildSuggestions()
+        chatPanel.addView(suggestions, LinearLayout.LayoutParams(matchParent(), dp(54)).apply {
+            bottomMargin = dp(4)
+        })
+        suggestions.visibility = if (messages.isEmpty()) View.VISIBLE else View.GONE
+
+        val composerShell = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(5), dp(8), dp(5))
+            background = roundedBackground(0xFF1B1B1B.toInt(), 32, 0xFF393939.toInt())
         }
-        prompt = EditText(this).apply {
-            hint = "Tulis pesan…"
-            setTextColor(0xFFF2F0F8.toInt())
-            setHintTextColor(0xFF858493.toInt())
-            setBackgroundColor(0xFF20212C.toInt())
-            minLines = 1
-            maxLines = 5
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+        val composerArea = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(4), dp(24), dp(12))
         }
-        composer.addView(prompt, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        sendButton = button("Kirim") { sendMessage() }
-        composer.addView(sendButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).apply {
-            leftMargin = dp(8)
-        })
-        root.addView(composer)
+        composerArea.addView(composerShell, LinearLayout.LayoutParams(matchParent(), ViewGroup.LayoutParams.WRAP_CONTENT))
+        status = TextView(this).apply {
+            textSize = 11f
+            setTextColor(0xFF858585.toInt())
+            setPadding(dp(12), dp(6), dp(12), 0)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        composerArea.addView(status, matchWrap())
+        chatPanel.addView(composerArea)
 
-        exportButtons = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0)
+        val plusButton = roundControl("+", 38) { showActionMenu(it) }
+        composerShell.addView(plusButton, LinearLayout.LayoutParams(dp(40), dp(40)))
+        prompt = EditText(this).apply {
+            hint = if (conversation == null) "Tanyakan apa saja kepada Jemini…" else "Tanyakan apa saja…"
+            textSize = 16f
+            setTextColor(0xFFE8E8E8.toInt())
+            setHintTextColor(0xFF858585.toInt())
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            minLines = 1
+            maxLines = 4
+            setPadding(dp(12), dp(8), dp(8), dp(8))
         }
-        addExportButton("TXT") { exportText() }
-        addExportButton("PDF") { exportPdf() }
-        addExportButton("Slide HTML") { exportSlides() }
-        addExportButton("Kode") { exportCode() }
-        root.addView(exportButtons, matchWrap())
+        composerShell.addView(prompt, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        sendButton = roundControl("↑", 40) { sendMessage() }
+        composerShell.addView(sendButton, LinearLayout.LayoutParams(dp(40), dp(40)))
+
+        exportButtons = LinearLayout(this)
+        setStatus(if (messages.isEmpty()) "Pilih model AI lokal untuk mulai" else "Riwayat obrolan tersimpan di perangkat")
+        updateConversationLayout()
         setChatEnabled(false)
     }
 
-    private fun addExportButton(label: String, action: () -> Unit) {
-        val button = button(label, action)
-        exportButtons.addView(button, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
-            leftMargin = dp(3)
-            rightMargin = dp(3)
+    private fun buildSidebar(): View {
+        val sidebar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(24), dp(14), dp(18))
+            setBackgroundColor(0xFF202020.toInt())
+        }
+        val profileRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(4), 0, dp(24))
+        }
+        val profileIcon = TextView(this).apply {
+            text = "●"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFE8E8E8.toInt())
+            background = roundedBackground(0xFF454545.toInt(), 24)
+        }
+        profileRow.addView(profileIcon, LinearLayout.LayoutParams(dp(42), dp(42)))
+        profileRow.addView(TextView(this).apply {
+            text = "Jemini"
+            textSize = 18f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(0xFFF2F2F2.toInt())
+            setPadding(dp(12), 0, 0, 0)
         })
+        val newChat = roundControl("＋  Obrolan baru", 46) { clearConversation() }.apply {
+            gravity = Gravity.CENTER_VERTICAL
+            textSize = 14f
+        }
+        val navScroll = ScrollView(this)
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        fun section(label: String): TextView {
+            return TextView(this).apply {
+                text = label
+                textSize = 13f
+                setTextColor(0xFF929292.toInt())
+                setPadding(dp(6), dp(22), 0, dp(8))
+            }
+        }
+        fun navItem(label: String, action: () -> Unit = {}): TextView {
+            return TextView(this).apply {
+                text = label
+                textSize = 15f
+                setTextColor(0xFFE1E1E1.toInt())
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), 0, dp(8), 0)
+                minHeight = dp(48)
+                background = roundedBackground(0x00202020, 12)
+                setOnClickListener { action() }
+            }
+        }
+        nav.addView(section("RUANG KERJA"))
+        nav.addView(navItem("✎   Obrolan baru") { clearConversation() })
+        nav.addView(navItem("◈   Pilih model AI") { openModelPicker() })
+        nav.addView(section("RIWAYAT OBROLAN"))
+        nav.addView(navItem(if (messages.isEmpty()) "Belum ada obrolan" else "Obrolan saat ini"))
+        navScroll.addView(nav)
+        sidebar.addView(profileRow)
+        sidebar.addView(newChat, matchWrap())
+        sidebar.addView(navScroll, LinearLayout.LayoutParams(matchParent(), 0, 1f))
+        sidebar.addView(TextView(this).apply {
+            text = "●  AI berjalan di perangkat"
+            textSize = 11f
+            setTextColor(0xFF9A9A9A.toInt())
+            setPadding(dp(5), dp(16), 0, 0)
+        })
+        return sidebar
     }
 
-    private fun button(label: String, action: () -> Unit) =
-        Button(this).apply {
+    private fun buildWelcome(): LinearLayout {
+        val welcomeContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+        }
+        val botMark = TextView(this).apply {
+            text = "◉"
+            textSize = 30f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            background = roundedBackground(0xFF2587FF.toInt(), 64, 0xFF515F70.toInt())
+            elevation = dp(3).toFloat()
+        }
+        welcomeContent.addView(botMark, LinearLayout.LayoutParams(dp(72), dp(72)).apply {
+            bottomMargin = dp(28)
+        })
+        welcomeContent.addView(TextView(this).apply {
+            text = "Hai! Mau melakukan apa bersama Jemini?"
+            textSize = 25f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFE1E1E1.toInt())
+            setPadding(0, 0, 0, dp(10))
+        })
+        welcomeContent.addView(TextView(this).apply {
+            text = "Asisten AI lokal yang siap membantu ide dan pekerjaanmu."
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(0xFF929292.toInt())
+        })
+        return welcomeContent
+    }
+
+    private fun buildSuggestions(): HorizontalScrollView {
+        val scroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = false
+            setPadding(dp(18), dp(3), dp(18), dp(3))
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val options = listOf(
+            "✦  Buat proyek" to "Bantu aku merencanakan sebuah proyek baru.",
+            "⌘  Tulis kode" to "Buatkan contoh kode sederhana untuk ",
+            "▤  Buat slide" to "Buat outline presentasi dengan 5 slide tentang ",
+            "✎  Tulis ide" to "Bantu aku mengembangkan ide tentang ",
+        )
+        options.forEach { (label, seed) ->
+            val chip = pill(label) {
+                prompt.setText(seed)
+                prompt.setSelection(prompt.text.length)
+                prompt.requestFocus()
+            }
+            row.addView(chip, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(42),
+            ).apply {
+                rightMargin = dp(8)
+            })
+        }
+        scroll.addView(row)
+        return scroll
+    }
+
+    private fun pill(label: String, action: (View) -> Unit) =
+        TextView(this).apply {
             text = label
-            setTextColor(0xFFF2F0F8.toInt())
-            setOnClickListener { action() }
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFE2E2E2.toInt())
+            setPadding(dp(15), 0, dp(15), 0)
+            background = roundedBackground(0xFF1D1D1D.toInt(), 24)
+            setOnClickListener(action)
+        }
+
+    private fun roundControl(label: String, size: Int, action: (View) -> Unit) =
+        TextView(this).apply {
+            text = label
+            textSize = if (label == "↑") 24f else 19f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFE8E8E8.toInt())
+            background = roundedBackground(0xFF1B1B1B.toInt(), size, 0xFF393939.toInt())
+            setOnClickListener(action)
+        }
+
+    private fun roundedBackground(color: Int, radius: Int, strokeColor: Int? = null) =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+            strokeColor?.let { setStroke(dp(1), it) }
+        }
+
+    private fun showActionMenu(anchor: View) {
+        PopupMenu(this, anchor).apply {
+            menu.add("Pilih / ganti model AI").setOnMenuItemClickListener {
+                openModelPicker()
+                true
+            }
+            menu.add("Obrolan baru").setOnMenuItemClickListener {
+                clearConversation()
+                true
+            }
+            menu.add("Ekspor sebagai TXT").apply {
+                isEnabled = hasAssistantReply()
+                setOnMenuItemClickListener { exportText(); true }
+            }
+            menu.add("Ekspor sebagai PDF").apply {
+                isEnabled = hasAssistantReply()
+                setOnMenuItemClickListener { exportPdf(); true }
+            }
+            menu.add("Ekspor slide HTML").apply {
+                isEnabled = hasAssistantReply()
+                setOnMenuItemClickListener { exportSlides(); true }
+            }
+            menu.add("Ekspor kode").apply {
+                isEnabled = hasAssistantReply()
+                setOnMenuItemClickListener { exportCode(); true }
+            }
+            show()
+        }
+    }
+
+    private fun showNavigationMenu(anchor: View) {
+        PopupMenu(this, anchor).apply {
+            menu.add("Obrolan baru").setOnMenuItemClickListener {
+                clearConversation()
+                true
+            }
+            menu.add("Pilih model AI").setOnMenuItemClickListener {
+                openModelPicker()
+                true
+            }
+            menu.add("Ekspor jawaban").apply {
+                isEnabled = hasAssistantReply()
+                setOnMenuItemClickListener { showActionMenu(anchor); true }
+            }
+            show()
+        }
+    }
+
+    private fun openModelPicker() {
+        pickModel.launch(arrayOf("*/*"))
+    }
+
+    private fun clearConversation() {
+        if (busy) return
+        messages.clear()
+        saveHistory()
+        transcript.removeAllViews()
+        updateConversationLayout()
+        if (engine != null) {
+            conversation?.close()
+            conversation = engine?.createConversation(
+                ConversationConfig(
+                    systemInstruction = com.google.ai.edge.litertlm.Contents.of(SYSTEM_INSTRUCTION),
+                ),
+            )
+            setStatus("AI lokal siap")
+            setChatEnabled(true)
+        }
+    }
+
+    private fun updateConversationLayout() {
+        val hasMessages = messages.isNotEmpty()
+        transcriptScroll.visibility = if (hasMessages) View.VISIBLE else View.GONE
+        welcome.visibility = if (hasMessages) View.GONE else View.VISIBLE
+        suggestions.visibility = if (hasMessages) View.GONE else View.VISIBLE
+        if (hasMessages) transcriptScroll.post { transcriptScroll.fullScroll(View.FOCUS_DOWN) }
+    }
         }
 
     private fun sendMessage() {
@@ -184,6 +458,7 @@ class MainActivity : ComponentActivity() {
         prompt.text.clear()
         messages += ChatMessage("user", question)
         saveHistory()
+        updateConversationLayout()
         appendBubble("Kamu", question)
         busy = true
         setChatEnabled(false)
@@ -290,7 +565,7 @@ class MainActivity : ComponentActivity() {
                 conversation?.close()
                 engine = loaded.first
                 conversation = loaded.second
-                chooseModelButton.text = "Ganti model"
+                chooseModelButton.text = "Instan  ·  Lokal  ⌄"
                 val memoryInfo = ActivityManager.MemoryInfo()
                 (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memoryInfo)
                 setStatus(
@@ -314,6 +589,7 @@ class MainActivity : ComponentActivity() {
     private fun setChatEnabled(enabled: Boolean) {
         prompt.isEnabled = enabled && !busy
         sendButton.isEnabled = enabled && !busy
+        sendButton.alpha = if (enabled && !busy) 1f else 0.48f
         chooseModelButton.isEnabled = !busy
         exportButtons.isEnabled = hasAssistantReply() && !busy
         for (index in 0 until exportButtons.childCount) {
@@ -339,6 +615,7 @@ class MainActivity : ComponentActivity() {
         for (message in messages) {
             appendBubble(if (message.role == "user") "Kamu" else "Jemini", message.text)
         }
+        updateConversationLayout()
     }
 
     private fun saveHistory() {
