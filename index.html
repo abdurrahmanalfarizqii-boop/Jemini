@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#10111a" />
+    <meta
+      name="description"
+      content="Jemini adalah asisten AI yang berjalan langsung di browser."
+    />
+    <title>Jemini — AI lokal di browser</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <main class="app-shell">
+      <aside class="sidebar">
+        <a class="brand" href="/" aria-label="Jemini beranda">
+          <span class="brand-mark" aria-hidden="true">✳</span>
+          <span>jemini</span>
+        </a>
+
+        <button class="new-chat-button" id="new-chat" type="button">
+          <span aria-hidden="true">＋</span> Obrolan baru
+        </button>
+
+        <div class="sidebar-note">
+          <span class="privacy-icon" aria-hidden="true">◈</span>
+          <p>
+            <strong>Privat sejak awal</strong>
+            Percakapan diproses di perangkatmu, bukan dikirim ke server AI.
+          </p>
+        </div>
+
+        <div class="sidebar-footer">
+          <span class="status-dot" id="status-dot"></span>
+          <span id="model-status" role="status">Model belum dimuat</span>
+        </div>
+      </aside>
+
+      <section class="chat-panel" aria-label="Percakapan Jemini">
+        <header class="topbar">
+          <div>
+            <span class="topbar-title">Jemini</span>
+            <span class="model-name">Qwen 2.5 · 0.5B</span>
+          </div>
+          <span class="local-badge"><span aria-hidden="true">●</span> AI lokal</span>
+        </header>
+
+        <div class="conversation" id="conversation" aria-live="polite">
+          <div class="welcome" id="welcome">
+            <div class="welcome-mark" aria-hidden="true">✳</div>
+            <p class="eyebrow">ASISTEN AI LOKAL</p>
+            <h1>Halo, aku Jemini.</h1>
+            <p class="welcome-copy">
+              Aku berjalan langsung di browser kamu. Muat model untuk mulai
+              ngobrol — tanpa API key.
+            </p>
+            <button class="load-button" id="load-model" type="button">
+              Muat AI di perangkat ini <span aria-hidden="true">→</span>
+            </button>
+            <p class="download-note" id="download-note">
+              Unduhan pertama sekitar 400 MB. Perlu browser WebGPU dan koneksi
+              internet.
+            </p>
+            <div class="progress-wrap" id="progress-wrap" hidden>
+              <div class="progress-copy">
+                <span id="progress-label">Menyiapkan model…</span>
+                <span id="progress-percent">0%</span>
+              </div>
+              <progress id="model-progress" max="1" value="0"></progress>
+            </div>
+          </div>
+          <div class="messages" id="messages"></div>
+        </div>
+
+        <div class="composer-wrap">
+          <form class="composer" id="chat-form">
+            <label class="visually-hidden" for="message-input"
+              >Tulis pesan untuk Jemini</label
+            >
+            <textarea
+              id="message-input"
+              rows="1"
+              placeholder="Muat AI terlebih dahulu untuk mulai ngobrol…"
+              disabled
+            ></textarea>
+            <button class="send-button" id="send-button" type="submit" disabled>
+              <span class="visually-hidden">Kirim pesan</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 19V5m-7 7 7-7 7 7" />
+              </svg>
+            </button>
+          </form>
+          <p class="disclaimer">
+            Jawaban AI bisa keliru. Model kecil ini memerlukan sumber daya
+            perangkatmu.
+          </p>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
